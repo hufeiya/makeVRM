@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>模型预览</title>
+<style>
+html,body{margin:0;overflow:hidden;background:#e8edf3;color:#27384e;font:600 19px system-ui,sans-serif}
+main{width:1720px;padding:20px;display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+figure{margin:0;overflow:hidden;border-radius:14px;background:#f8fafd}
+canvas{display:block;width:421px;height:536px}
+figcaption{padding:10px 15px 12px;border-top:1px solid #e0e7ef}
+</style>
+<script type="importmap">
+{"imports":{"three":"/three/build/three.module.js","three/addons/":"/three/examples/jsm/"}}
+</script>
+</head>
+<body><main id="sheet"></main>
+<script type="module">
+import { Box3, Color, DirectionalLight, HemisphereLight, OrthographicCamera, PMREMGenerator, Scene, Vector3, WebGLRenderer } from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
+import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+
+const width = 421;
+const height = 536;
+const aspect = width / height;
+const radians = degrees => degrees * Math.PI / 180;
+
+function relaxedPose(vrm) {
+  for (const [side, sign] of [['left', 1], ['right', -1]]) {
+    const upperArm = vrm.humanoid.getNormalizedBoneNode(`${side}UpperArm`);
+    const lowerArm = vrm.humanoid.getNormalizedBoneNode(`${side}LowerArm`);
+    if (upperArm) upperArm.rotation.z -= sign * .99;
+    if (lowerArm) lowerArm.rotation.z -= sign * .20;
+  }
+}
+
+function cameraFor(direction, center, frameHeight, diameter) {
+  const halfHeight = frameHeight / 2;
+  const halfWidth = halfHeight * aspect;
+  const camera = new OrthographicCamera(-halfWidth, halfWidth, halfHeight, -halfHeight, diameter * .001, diameter * 8);
+  camera.position.copy(center).addScaledVector(direction, diameter * 3);
+  camera.lookAt(center);
+  camera.updateMatrixWorld();
+  return camera;
+}
+
+function fitFrame(directions, center, box, diameter) {
+  const corners = [];
+  for (const x of [box.min.x, box.max.x]) {
+    for (const y of [box.min.y, box.max.y]) {
+      for (const z of [box.min.z, box.max.z]) corners.push(new Vector3(x, y, z));
+    }
+  }
+  let extent = 0;
+  for (const direction of directions) {
+    const camera = cameraFor(direction, center, 1, diameter);
+    for (const corner of corners) {
+      const point = corner.clone().applyMatrix4(camera.matrixWorldInverse);
+      extent = Math.max(extent, Math.abs(point.x) / aspect, Math.abs(point.y));
+    }
+  }
+  return extent * 2.20;
+}
+
+function detailTarget(root, vrm, bounds, size, center) {
+  if (vrm) {
+    const eyes = ['leftEye', 'rightEye'].map(side => vrm.humanoid.getRawBoneNode(side))
+      .filter(Boolean).map(eye => eye.getWorldPosition(new Vector3()));
+    const head = vrm.humanoid.getRawBoneNode('head')?.getWorldPosition(new Vector3());
+    if (eyes.length === 2) return eyes[0].lerp(eyes[1], .5).add(new Vector3(0, size.y * .018, 0));
+    if (head) return head.add(new Vector3(0, size.y * .065, 0));
+  }
+  if (size.y < .9 * Math.max(size.x, size.z)) return center.clone();
+  const top = new Box3();
+  const vertex = new Vector3();
+  root.traverse(object => {
+    const positions = object.geometry?.getAttribute('position');
+    if (!object.isMesh || !positions) return;
+    const stride = Math.max(1, Math.floor(positions.count / 10000));
+    for (let index = 0; index < positions.count; index += stride) {
+      object.getVertexPosition(index, vertex).applyMatrix4(object.matrixWorld);
+      if (vertex.y > bounds.min.y + size.y * .68) top.expandByPoint(vertex);
+    }
+  });
+  return top.isEmpty() ? center.clone() : top.getCenter(new Vector3());
+}
+
+function panel(renderer, caption) {
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(renderer.domElement, 0, 0, width, height);
+  const figure = document.createElement('figure');
+  const label = document.createElement('figcaption');
+  label.textContent = caption;
+  figure.append(canvas, label);
+  document.querySelector('#sheet').append(figure);
+}
+
+async function render(settings) {
+  const renderer = new WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+  renderer.setPixelRatio(1.5);
+  renderer.setSize(width, height, false);
+  const loader = new GLTFLoader();
+  const draco = new DRACOLoader().setDecoderPath('/three/examples/jsm/libs/draco/gltf/');
+  const ktx2 = new KTX2Loader().setTranscoderPath('/three/examples/jsm/libs/basis/').detectSupport(renderer);
+  loader.setDRACOLoader(draco).setKTX2Loader(ktx2).setMeshoptDecoder(MeshoptDecoder);
+  let VRMUtils;
+  if (settings.type === 'vrm') {
+    const plugin = await import('/three-vrm.js');
+    VRMUtils = plugin.VRMUtils;
+    loader.register(parser => new plugin.VRMLoaderPlugin(parser));
+  }
+  const gltf = await loader.loadAsync('/model');
+  draco.dispose();
+  ktx2.dispose();
+  const vrm = gltf.userData.vrm;
+  if (settings.type === 'vrm' && !vrm) throw new Error('The loader did not find valid VRM 0.x or VRM 1.0 extensions.');
+  const root = vrm?.scene ?? gltf.scene;
+  if (vrm) {
+    VRMUtils.rotateVRM0(vrm);
+    if (vrm.lookAt) vrm.lookAt.autoUpdate = false;
+    if (settings.pose === 'relaxed') relaxedPose(vrm);
+    if (settings.expression) {
+      const manager = vrm.expressionManager;
+      if (!manager?.getExpression(settings.expression)) {
+        const names = manager?.expressions.map(expression => expression.expressionName) ?? [];
+        throw new Error(`Unknown expression: ${settings.expression}. Available: ${names.join(', ') || '(none)'}`);
+      }
+      manager.setValue(settings.expression, 1);
+    }
+    vrm.update(0);
+  }
+  root.updateMatrixWorld(true);
+  let meshes = 0;
+  root.traverse(object => {
+    if (!object.isMesh) return;
+    meshes += 1;
+    if (object.isSkinnedMesh) {
+      object.skeleton.update();
+      object.frustumCulled = false;
+    }
+  });
+  const bounds = new Box3().setFromObject(root, true);
+  if (bounds.isEmpty() || !meshes) throw new Error('No renderable mesh was found.');
+  const center = bounds.getCenter(new Vector3());
+  const size = bounds.getSize(new Vector3());
+  const diameter = Math.max(size.length(), 1e-6);
+  const bodyCenter = settings.center ? new Vector3(...settings.center) : center;
+  const yaw = radians(settings.front);
+  const direction = (offset, elevation = 0) => {
+    const angle = yaw + radians(offset);
+    return new Vector3(Math.sin(angle), elevation, Math.cos(angle)).normalize();
+  };
+  const directions = [direction(0), direction(40, .12), direction(180)];
+  const frameHeight = settings.frameHeight ?? fitFrame(directions, bodyCenter, bounds, diameter);
+  const target = settings.detailCenter ? new Vector3(...settings.detailCenter) : detailTarget(root, vrm, bounds, size, center);
+  const detailHeight = settings.detailHeight ?? Math.min(frameHeight, Math.max((vrm ? .46 : .51) * size.y, .30 * diameter));
+  const scene = new Scene();
+  scene.background = new Color(0xf1f5fa);
+  scene.add(root, new HemisphereLight(0xf8fbff, 0xe6e8f3, vrm ? 1.42 : 1.02));
+  const key = new DirectionalLight(0xfffaf6, vrm ? 1.86 : 2.1);
+  const rim = new DirectionalLight(0xe8f0ff, vrm ? .64 : .95);
+  key.position.copy(direction(29, .65).multiplyScalar(diameter * 2).add(center));
+  rim.position.copy(direction(-135, .85).multiplyScalar(diameter * 2).add(center));
+  key.target.position.copy(center);
+  rim.target.position.copy(center);
+  scene.add(key, key.target, rim, rim.target);
+  if (!vrm) {
+    const neutralRoom = new RoomEnvironment();
+    const pmrem = new PMREMGenerator(renderer);
+    scene.environment = pmrem.fromScene(neutralRoom).texture;
+    scene.environmentIntensity = .62;
+    neutralRoom.dispose?.();
+    pmrem.dispose();
+  }
+  const labels = ['正面', '四分之三侧面', '背面', settings.expression ? `细节 · ${settings.expression}` : '细节'];
+  const cameras = directions.map(eye => cameraFor(eye, bodyCenter, frameHeight, diameter));
+  cameras.push(cameraFor(direction(0), target, detailHeight, diameter));
+  cameras.forEach((camera, index) => {
+    renderer.render(scene, camera);
+    panel(renderer, labels[index]);
+  });
+  return { format: vrm ? `VRM ${vrm.meta.metaVersion}` : 'GLB', pose: settings.pose, expression: settings.expression ?? null, meshes,
+    bounds: [bounds.min.toArray(), bounds.max.toArray()], center: bodyCenter.toArray(), frameHeight,
+    detailCenter: target.toArray(), detailHeight };
+}
+
+try {
+  const settings = JSON.parse(new URLSearchParams(location.search).get('settings'));
+  window.previewStatus = await render(settings);
+} catch (error) {
+  window.previewStatus = { error: error.stack || error.message };
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,4 @@
+interface:
+  display_name: "参考图与 GLB 改造 VRM"
+  short_description: "基于原版 VRM、参考图和三维 GLB 制作并验证新版角色"
+  default_prompt: "用 $vrm-reference-refit 根据参考图和 GLB 改造原版 VRM，保留捏脸、身材比例、腿长及表情。"

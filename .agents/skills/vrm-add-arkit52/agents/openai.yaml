@@ -1,0 +1,4 @@
+interface:
+  display_name: "给 VRM 添加 ARKit 52 表情"
+  short_description: "为新 VRM 制作、绑定并验证完整的 52 个 ARKit 面部表情"
+  default_prompt: "用 $vrm-add-arkit52 为这个 VRM 模型制作 52 个 ARKit 表情，另存为新的 VRM。"

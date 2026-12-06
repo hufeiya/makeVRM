@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0c1016">
+  <meta name="description" content="在浏览器中查看 VRM 人物的表情和绑定权重。">
+  <title>VRM 表情检查器</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/style.css">
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "/deps/three/build/three.module.js",
+        "three/addons/": "/deps/three/addons/",
+        "@pixiv/three-vrm": "/deps/three-vrm/three-vrm.module.js"
+      }
+    }
+  </script>
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <header class="masthead">
+    <div class="identity">
+      <span class="mark" aria-hidden="true"><i></i><i></i><i></i></span>
+      <div>
+        <h1><span id="character-name">DeepSeek 鲸鱼</span> 表情检查器</h1>
+        <p id="character-file">deepseek_whale_v2_ARKit52.vrm</p>
+      </div>
+    </div>
+    <div class="masthead-actions">
+      <div class="status" id="status" data-state="loading" role="status">
+        <span class="status-dot" aria-hidden="true"></span><span id="status-text">正在加载模型</span>
+      </div>
+      <button type="button" class="quiet-button settings-button" id="open-settings" aria-haspopup="dialog" aria-controls="settings-dialog">设置</button>
+    </div>
+  </header>
+
+  <dialog class="settings-dialog" id="settings-dialog" aria-labelledby="settings-heading">
+    <form method="dialog">
+      <header class="settings-header">
+        <h2 id="settings-heading">设置</h2>
+        <button type="submit" class="quiet-button">关闭</button>
+      </header>
+      <div class="settings-field">
+        <label for="character-select">人物</label>
+        <select id="character-select" autofocus disabled></select>
+      </div>
+    </form>
+  </dialog>
+
+  <main class="workspace">
+    <section class="preview" aria-labelledby="preview-heading">
+      <div class="preview-toolbar">
+        <h2 id="preview-heading">模型预览</h2>
+        <div class="view-controls" aria-label="镜头">
+          <div class="segmented">
+            <button type="button" data-frame="face" aria-pressed="true" disabled>面部</button>
+            <button type="button" data-frame="body" aria-pressed="false" disabled>全身</button>
+          </div>
+          <button type="button" class="quiet-button" id="reset-view" disabled>复位镜头</button>
+        </div>
+      </div>
+      <div class="viewport" id="viewport">
+        <div class="load-card" id="load-card">
+          <span class="loading-ring" aria-hidden="true"></span>
+          <p id="load-message">正在读取 VRM 模型</p>
+          <progress id="load-progress" max="100" aria-label="模型加载进度"></progress>
+          <button type="button" class="quiet-button" id="retry-model" hidden>重试</button>
+        </div>
+      </div>
+      <footer class="preview-footer">
+        <span id="viewport-caption">中性姿态</span>
+        <span>拖动旋转 · 滚动缩放</span>
+      </footer>
+    </section>
+
+    <aside class="inspector" aria-labelledby="inspector-heading">
+      <header class="panel-header">
+        <div class="panel-title">
+          <h2 id="inspector-heading">表情</h2>
+          <span class="count" id="total-count" hidden></span>
+        </div>
+        <button type="button" class="quiet-button" id="clear-expression" disabled>归零</button>
+      </header>
+
+      <section class="selection" aria-label="当前表情">
+        <div class="selection-heading">
+          <span class="small-label">当前表情</span>
+          <span class="kind-label" id="selected-kind" hidden></span>
+        </div>
+        <h3 id="selected-name">选择一个表情</h3>
+        <p class="binding-detail" id="binding-detail">每次预览一个表情。</p>
+        <div class="strength">
+          <label for="strength">权重</label>
+          <input id="strength" type="range" min="0" max="100" step="1" value="0" disabled>
+          <output id="strength-value" for="strength">0%</output>
+        </div>
+      </section>
+
+      <div class="catalog-controls">
+        <label class="search">
+          <span class="search-icon" aria-hidden="true"></span>
+          <input id="filter" type="search" placeholder="搜索表情名称" aria-label="搜索表情名称" autocomplete="off" disabled>
+        </label>
+        <div class="filters" aria-label="表情来源">
+          <button type="button" data-filter="all" aria-pressed="true" disabled>全部 <span></span></button>
+          <button type="button" data-filter="arkit" aria-pressed="false" disabled>ARKit <span></span></button>
+          <button type="button" data-filter="original" aria-pressed="false" disabled>原有 <span></span></button>
+        </div>
+      </div>
+
+      <div class="catalog" id="expression-list" aria-label="可选表情">
+        <p class="empty">正在等待模型加载</p>
+      </div>
+    </aside>
+  </main>
+</body>
+</html>
